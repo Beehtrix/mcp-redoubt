@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, Lint & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        if: matrix.os != 'windows-latest'
+        run: go test -race -count=1 ./...
+
+      - name: Test (Windows)
+        if: matrix.os == 'windows-latest'
+        run: go test -count=1 ./...
+
+      - name: Lint
+        if: matrix.os == 'ubuntu-latest'
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+
+      - name: Fuzz smoke
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          go test -fuzz=FuzzCanonicalize -fuzztime=5s ./internal/pin || true
+          go test -fuzz=FuzzScanTool -fuzztime=5s ./internal/scanner || true

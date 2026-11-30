@@ -1,0 +1,23 @@
+# Binaries and build artifacts
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+
+# Local state and runtime databases
+*.db
+*.db-lock
+.redoubt/
+redoubt-audit.jsonl
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

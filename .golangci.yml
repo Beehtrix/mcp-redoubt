@@ -1,0 +1,28 @@
+run:
+  timeout: 3m
+  tests: true
+
+linters:
+  enable:
+    - bodyclose
+    - errcheck
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - staticcheck
+    - unconvert
+    - unused
+
+linters-settings:
+  gosec:
+    excludes:
+      - G204 # Subprocess launching is explicitly allowlisted and argument-separated in internal/upstream.
+  govet:
+    enable:
+      - shadow
+
+issues:
+  exclude-use-default: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
