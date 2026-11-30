@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-30
+
+### Added
+- Hexagonal `internal/envelope` contract decoupling MCP transport adapters from the deterministic guard core.
+- `internal/store` with `MemoryStore` and CGO-free `bbolt` (`0600`) storage for tool pins and TTL idempotency records.
+- `internal/pin` implementing RFC 8785 JSON Canonicalization Scheme (JCS) + SHA-256 tool digest pinning (`enforce`, `tofu`, `audit`) and `FuzzCanonicalize`.
+- `internal/scanner` detecting hidden/bidirectional Unicode runes, directive injection patterns in descriptions/schemas, and `max_tools` budget overflows, plus `FuzzScanTool`.
+- `internal/policy` compiling YAML rules and bounded CEL (`cel.dev/cel-go`, `CostLimit(10000)`) expressions with fail-closed default deny.
+- `internal/idempotency` providing per-session token-bucket rate limiting and TTL duplicate suppression (`block` and `replay` modes).
+- `internal/redact` and `internal/audit` for credential scrubbing before emitting structured JSONL logs or returning tool outputs.
+- `internal/transport` and `internal/upstream` supporting `stdio` (`exec.CommandContext` without shell wrappers) and hardened `Streamable HTTP` (`Origin` allowlist, constant-time Bearer auth, loopback default bind, origin-scoped upstream client).
+- `internal/app` and `cmd/mcp-redoubt` CLI (`wrap`, `serve`, `pin`, `doctor`, `audit`, `version`), minimal Go MCP test harness (`internal/testutil/testmcp`), ADRs, `.goreleaser.yaml`, `Dockerfile`, and GitHub Actions CI.

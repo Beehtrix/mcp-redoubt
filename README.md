@@ -86,3 +86,13 @@ Measured in-memory guard overhead (`Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz`, `
 - **Single-upstream per proxy instance:** v0.1 proxies one configured upstream server per `mcp-redoubt` process; multi-server federation with namespacing is planned for a future release.
 - **No interactive Human-in-the-Loop (HitL) approval prompt yet:** denied `destructive` tools return a structured block error rather than pausing for terminal/webhook confirmation.
 - **No full OAuth 2.1 Authorization Server:** `Streamable HTTP` mode enforces static Bearer tokens, `Origin` allowlists, and RFC/SDK localhost protection; dynamic OAuth token introspection is outside v0.1 scope.
+
+## Project Documentation & License
+
+- [Roadmap](ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Apache License 2.0](LICENSE)
+
