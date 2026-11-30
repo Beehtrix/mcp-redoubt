@@ -102,6 +102,7 @@ func DefaultConfig() Config {
 
 // LoadFile reads, applies defaults, and validates a YAML config file.
 func LoadFile(path string) (Config, error) {
+	// #nosec G304 -- config path is explicitly provided by the operator via CLI flags.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)

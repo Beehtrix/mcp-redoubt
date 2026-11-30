@@ -138,11 +138,11 @@ func OpenBoltStore(path string) (*BoltStore, error) {
 		return nil, fmt.Errorf("open bbolt %q: %w", path, err)
 	}
 	err = db.Update(func(tx *bbolt.Tx) error {
-		if _, err := tx.CreateBucketIfNotExists(pinsBucket); err != nil {
-			return err
+		if _, berr := tx.CreateBucketIfNotExists(pinsBucket); berr != nil {
+			return berr
 		}
-		_, err := tx.CreateBucketIfNotExists(idempotencyBucket)
-		return err
+		_, berr := tx.CreateBucketIfNotExists(idempotencyBucket)
+		return berr
 	})
 	if err != nil {
 		_ = db.Close()

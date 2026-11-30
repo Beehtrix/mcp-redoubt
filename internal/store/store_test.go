@@ -76,8 +76,8 @@ func TestStores_ContractParity(t *testing.T) {
 
 			// Complete stores payload for replay
 			payload := json.RawMessage(`{"content":[{"type":"text","text":"wrote k"}],"isError":false}`)
-			if err := s.CompleteIdempotency(key, payload, now.Add(2*time.Second), ttl); err != nil {
-				t.Fatalf("CompleteIdempotency() error: %v", err)
+			if cerr := s.CompleteIdempotency(key, payload, now.Add(2*time.Second), ttl); cerr != nil {
+				t.Fatalf("CompleteIdempotency() error: %v", cerr)
 			}
 
 			rec3, acquired3, err := s.AcquireIdempotency(key, now.Add(3*time.Second), ttl)

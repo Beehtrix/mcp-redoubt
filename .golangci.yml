@@ -22,6 +22,12 @@ linters:
     govet:
       enable:
         - shadow
+  exclusions:
+    rules:
+      - linters:
+          - gosec
+        path: _test\.go
+        text: "G101|G304"
 
 issues:
   max-issues-per-linter: 0

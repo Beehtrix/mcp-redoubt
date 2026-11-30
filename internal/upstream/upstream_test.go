@@ -98,7 +98,7 @@ func TestSDKClient_ListAndCallOverInMemoryTransport(t *testing.T) {
 	defer func() {
 		_ = client.Close()
 		cancel()
-		<-serverErr
+		_ = <-serverErr
 	}()
 
 	tools, err := client.ListTools(ctx)

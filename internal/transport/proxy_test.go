@@ -83,8 +83,8 @@ func TestProxyServer_RoutesListAndCallThroughGuardSeam(t *testing.T) {
 	defer func() {
 		_ = frontSession.Close()
 		cancel()
-		<-proxyErr
-		<-upErr
+		_ = <-proxyErr
+		_ = <-upErr
 	}()
 
 	// 1. Verify tools/list returns upstream catalog through the proxy

@@ -160,9 +160,9 @@ func (e *Engine) CallTool(ctx context.Context, req envelope.CallRequest) (*envel
 		}
 	}
 
-	if err := e.verifier.VerifyTool(def); err != nil {
-		e.recordCall(req, argsHash, audit.DecisionDeny, err.Error(), start)
-		return nil, err
+	if verr := e.verifier.VerifyTool(def); verr != nil {
+		e.recordCall(req, argsHash, audit.DecisionDeny, verr.Error(), start)
+		return nil, verr
 	}
 
 	decision := e.eval.Evaluate(req, def)
@@ -172,9 +172,9 @@ func (e *Engine) CallTool(ctx context.Context, req envelope.CallRequest) (*envel
 	}
 
 	if e.breaker != nil {
-		if err := e.breaker.AllowRate(req.Session.SessionID); err != nil {
-			e.recordCall(req, argsHash, audit.DecisionDeny, err.Error(), start)
-			return nil, err
+		if rerr := e.breaker.AllowRate(req.Session.SessionID); rerr != nil {
+			e.recordCall(req, argsHash, audit.DecisionDeny, rerr.Error(), start)
+			return nil, rerr
 		}
 	}
 

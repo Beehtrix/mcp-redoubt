@@ -105,7 +105,7 @@ func TestStreamableHTTP_OriginAuthAndEndToEndGuard(t *testing.T) {
 	defer func() {
 		srv.Close()
 		cancel()
-		<-upErr
+		_ = <-upErr
 	}()
 
 	// 1. Missing bearer token -> 401

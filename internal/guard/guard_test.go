@@ -96,8 +96,8 @@ func TestGuardEndToEnd_PolicyIdempotencyRugPullAndRedaction(t *testing.T) {
 	defer func() {
 		_ = frontSession.Close()
 		cancel()
-		<-proxyErr
-		<-upErr
+		_ = <-proxyErr
+		_ = <-upErr
 	}()
 
 	// 1. Initial tools/list pins all 4 clean tools (TOFU)

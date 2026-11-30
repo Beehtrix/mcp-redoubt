@@ -97,8 +97,8 @@ func runWrap(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	cfg.Upstream.Command = cmdArgs[0]
 	cfg.Upstream.Args = cmdArgs[1:]
-	if err := cfg.Validate(); err != nil {
-		return err
+	if verr := cfg.Validate(); verr != nil {
+		return verr
 	}
 
 	rt, cleanup, err := buildRuntime(ctx, cfg, stderr)
@@ -140,8 +140,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		MaxRequestBytes: cfg.HTTP.MaxRequestBytes,
 		SessionTimeout:  cfg.HTTP.SessionTimeout,
 	}
-	if err := transport.ValidateHTTPOptions(httpOpts); err != nil {
-		return err
+	if verr := transport.ValidateHTTPOptions(httpOpts); verr != nil {
+		return verr
 	}
 
 	rt, cleanup, err := buildRuntime(ctx, cfg, stderr)
@@ -339,9 +339,9 @@ func buildRuntime(ctx context.Context, cfg config.Config, stderr io.Writer) (*ru
 	auditSink := audit.Sink(audit.NewJSONLSink(stderr, redactor.String))
 	var auditFile *os.File
 	if cfg.AuditLogPath != "" {
-		if err := os.MkdirAll(filepath.Dir(cfg.AuditLogPath), 0o700); err != nil {
+		if mkErr := os.MkdirAll(filepath.Dir(cfg.AuditLogPath), 0o700); mkErr != nil {
 			_ = st.Close()
-			return nil, nil, fmt.Errorf("create audit log dir: %w", err)
+			return nil, nil, fmt.Errorf("create audit log dir: %w", mkErr)
 		}
 		auditFile, err = os.OpenFile(cfg.AuditLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {

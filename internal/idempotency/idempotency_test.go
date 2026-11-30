@@ -30,8 +30,8 @@ func TestBreaker_BlocksOrReplaysDuplicatesAndRateLimits(t *testing.T) {
 			t.Fatalf("first AcquireAt() = (%v, %v, %v)", lease, replayed, err)
 		}
 
-		if err := lease.Complete(&envelope.CallResult{Content: []envelope.ContentBlock{{Type: "text", Text: "ok"}}}); err != nil {
-			t.Fatalf("Complete() error: %v", err)
+		if cerr := lease.Complete(&envelope.CallResult{Content: []envelope.ContentBlock{{Type: "text", Text: "ok"}}}); cerr != nil {
+			t.Fatalf("Complete() error: %v", cerr)
 		}
 
 		_, _, err = b.AcquireAt("s1", "write_note", "sha256:aaa", now.Add(2*time.Second))
@@ -56,8 +56,8 @@ func TestBreaker_BlocksOrReplaysDuplicatesAndRateLimits(t *testing.T) {
 			t.Fatalf("AcquireAt() error: %v", err)
 		}
 		want := &envelope.CallResult{Content: []envelope.ContentBlock{{Type: "text", Text: "wrote x"}}}
-		if err := lease.Complete(want); err != nil {
-			t.Fatalf("Complete() error: %v", err)
+		if cerr := lease.Complete(want); cerr != nil {
+			t.Fatalf("Complete() error: %v", cerr)
 		}
 
 		_, replayed, err := b.AcquireAt("s1", "write_note", "sha256:bbb", now.Add(2*time.Second))
