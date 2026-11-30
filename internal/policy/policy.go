@@ -1,0 +1,160 @@
+package policy
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+
+	"cel.dev/cel-go/cel"
+	"github.com/Oscarbol09/mcp-redoubt/internal/config"
+	"github.com/Oscarbol09/mcp-redoubt/internal/envelope"
+)
+
+const celCostLimit = 10_000
+
+// Decision describes the result of evaluating a CallRequest against configured rules.
+type Decision struct {
+	Allowed  bool
+	RuleName string
+	Risk     config.RiskLevel
+	Reason   string
+}
+
+type compiledRule struct {
+	cfg     config.RuleConfig
+	program cel.Program
+}
+
+// Evaluator evaluates fail-closed tool authorization rules with optional CEL predicates.
+type Evaluator struct {
+	rules []compiledRule
+}
+
+// NewEvaluator compiles rule CEL expressions and returns a fail-closed policy evaluator.
+func NewEvaluator(rules []config.RuleConfig) (*Evaluator, error) {
+	env, err := cel.NewEnv(
+		cel.Variable("tool", cel.MapType(cel.StringType, cel.DynType)),
+		cel.Variable("session", cel.MapType(cel.StringType, cel.StringType)),
+		cel.Variable("args", cel.MapType(cel.StringType, cel.DynType)),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create cel env: %w", err)
+	}
+
+	compiled := make([]compiledRule, 0, len(rules))
+	for _, r := range rules {
+		cr := compiledRule{cfg: r}
+		if r.When != "" {
+			ast, iss := env.Compile(r.When)
+			if iss != nil && iss.Err() != nil {
+				return nil, fmt.Errorf("compile rule %q CEL %q: %w", r.Name, r.When, iss.Err())
+			}
+			if ast.OutputType() != cel.BoolType {
+				return nil, fmt.Errorf("rule %q CEL expression must return bool, got %v", r.Name, ast.OutputType())
+			}
+			prg, err := env.Program(ast, cel.CostLimit(celCostLimit))
+			if err != nil {
+				return nil, fmt.Errorf("program rule %q: %w", r.Name, err)
+			}
+			cr.program = prg
+		}
+		compiled = append(compiled, cr)
+	}
+
+	return &Evaluator{rules: compiled}, nil
+}
+
+// Evaluate applies rules in order and defaults fail-closed to Deny when no rule matches.
+func (e *Evaluator) Evaluate(req envelope.CallRequest, def envelope.ToolDef) Decision {
+	inferredRisk := inferRisk(def)
+
+	argsMap := map[string]any{}
+	if len(req.Arguments) > 0 {
+		if err := json.Unmarshal(req.Arguments, &argsMap); err != nil {
+			return Decision{
+				Allowed: false,
+				Risk:    inferredRisk,
+				Reason:  fmt.Sprintf("invalid JSON object arguments: %v", err),
+			}
+		}
+	}
+
+	for _, r := range e.rules {
+		if !matchesAny(req.ToolName, r.cfg.Tools) {
+			continue
+		}
+
+		risk := inferredRisk
+		if r.cfg.Risk != "" {
+			risk = r.cfg.Risk
+		}
+
+		if r.program != nil {
+			vars := map[string]any{
+				"tool": map[string]any{
+					"name": req.ToolName,
+					"risk": string(risk),
+				},
+				"session": map[string]string{
+					"id":        req.Session.SessionID,
+					"principal": req.Session.Principal,
+					"transport": string(req.Session.Transport),
+					"client":    req.Session.ClientName,
+					"origin":    req.Session.Origin,
+				},
+				"args": argsMap,
+			}
+			val, _, err := r.program.Eval(vars)
+			if err != nil {
+				// Fail closed if predicate evaluation errors (e.g., missing field or cost cap).
+				return Decision{
+					Allowed:  false,
+					RuleName: r.cfg.Name,
+					Risk:     risk,
+					Reason:   fmt.Sprintf("rule %q CEL evaluation error (fail-closed): %v", r.cfg.Name, err),
+				}
+			}
+			matched, ok := val.Value().(bool)
+			if !ok || !matched {
+				continue
+			}
+		}
+
+		allowed := r.cfg.Effect == config.EffectAllow
+		reason := fmt.Sprintf("matched rule %q (%s)", r.cfg.Name, r.cfg.Effect)
+		return Decision{
+			Allowed:  allowed,
+			RuleName: r.cfg.Name,
+			Risk:     risk,
+			Reason:   reason,
+		}
+	}
+
+	return Decision{
+		Allowed: false,
+		Risk:    inferredRisk,
+		Reason:  "no matching allow rule (default deny)",
+	}
+}
+
+func inferRisk(def envelope.ToolDef) config.RiskLevel {
+	if def.Destructive != nil && *def.Destructive {
+		return config.RiskDestructive
+	}
+	if def.ReadOnly != nil && *def.ReadOnly {
+		return config.RiskRead
+	}
+	return config.RiskWrite
+}
+
+func matchesAny(name string, patterns []string) bool {
+	for _, pat := range patterns {
+		if pat == "*" || pat == name {
+			return true
+		}
+		if ok, err := filepath.Match(pat, name); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}

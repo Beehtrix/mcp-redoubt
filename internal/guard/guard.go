@@ -1,0 +1,244 @@
+package guard
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/Oscarbol09/mcp-redoubt/internal/audit"
+	"github.com/Oscarbol09/mcp-redoubt/internal/config"
+	"github.com/Oscarbol09/mcp-redoubt/internal/envelope"
+	"github.com/Oscarbol09/mcp-redoubt/internal/idempotency"
+	"github.com/Oscarbol09/mcp-redoubt/internal/pin"
+	"github.com/Oscarbol09/mcp-redoubt/internal/policy"
+	"github.com/Oscarbol09/mcp-redoubt/internal/redact"
+	"github.com/Oscarbol09/mcp-redoubt/internal/scanner"
+	"github.com/Oscarbol09/mcp-redoubt/internal/upstream"
+)
+
+// Options configures the core fail-closed Guard Engine.
+type Options struct {
+	MaxTools           int
+	IdempotencyApplyTo string // mutations | all
+}
+
+// Engine enforces schema pinning, metadata scanning, policy evaluation, idempotency, and audit redaction.
+type Engine struct {
+	upstream upstream.Client
+	verifier *pin.Verifier
+	eval     *policy.Evaluator
+	breaker  *idempotency.Breaker
+	redactor *redact.Redactor
+	audit    audit.Sink
+	opts     Options
+
+	mu      sync.RWMutex
+	catalog map[string]envelope.ToolDef
+}
+
+// NewEngine wires the deterministic security pipeline around an upstream MCP client.
+func NewEngine(
+	up upstream.Client,
+	verifier *pin.Verifier,
+	eval *policy.Evaluator,
+	breaker *idempotency.Breaker,
+	redactor *redact.Redactor,
+	auditSink audit.Sink,
+	opts Options,
+) *Engine {
+	if auditSink == nil {
+		auditSink = audit.NopSink{}
+	}
+	if opts.IdempotencyApplyTo == "" {
+		opts.IdempotencyApplyTo = "mutations"
+	}
+	return &Engine{
+		upstream: up,
+		verifier: verifier,
+		eval:     eval,
+		breaker:  breaker,
+		redactor: redactor,
+		audit:    auditSink,
+		opts:     opts,
+		catalog:  make(map[string]envelope.ToolDef),
+	}
+}
+
+// InvalidateCatalog drops cached tool definitions (typically triggered by notifications/tools/list_changed).
+func (e *Engine) InvalidateCatalog() {
+	e.mu.Lock()
+	e.catalog = make(map[string]envelope.ToolDef)
+	e.mu.Unlock()
+}
+
+// ListTools retrieves upstream tools, scans for poisoning/budget violations, verifies pins, and caches clean defs.
+func (e *Engine) ListTools(ctx context.Context, session envelope.SessionContext) ([]envelope.ToolDef, error) {
+	start := time.Now()
+	tools, err := e.upstream.ListTools(ctx)
+	if err != nil {
+		e.record(audit.Event{
+			SessionID: session.SessionID,
+			Principal: session.Principal,
+			Transport: string(session.Transport),
+			Method:    "tools/list",
+			Decision:  audit.DecisionDeny,
+			Reason:    err.Error(),
+			LatencyMs: time.Since(start).Milliseconds(),
+		})
+		return nil, err
+	}
+
+	findings := scanner.ScanCatalog(tools, e.opts.MaxTools)
+	if scanner.HasBlocking(findings) {
+		reason := fmt.Sprintf("metadata scanner blocked catalog: %s (%s)", findings[0].RuleID, findings[0].Message)
+		e.record(audit.Event{
+			SessionID: session.SessionID,
+			Principal: session.Principal,
+			Transport: string(session.Transport),
+			Method:    "tools/list",
+			ToolName:  findings[0].ToolName,
+			Decision:  audit.DecisionDeny,
+			Reason:    reason,
+			LatencyMs: time.Since(start).Milliseconds(),
+		})
+		return nil, fmt.Errorf("%w: %s", envelope.ErrToolBlocked, reason)
+	}
+
+	if _, err := e.verifier.VerifyCatalog(tools); err != nil {
+		e.record(audit.Event{
+			SessionID: session.SessionID,
+			Principal: session.Principal,
+			Transport: string(session.Transport),
+			Method:    "tools/list",
+			Decision:  audit.DecisionDeny,
+			Reason:    err.Error(),
+			LatencyMs: time.Since(start).Milliseconds(),
+		})
+		return nil, err
+	}
+
+	nextCatalog := make(map[string]envelope.ToolDef, len(tools))
+	for _, t := range tools {
+		nextCatalog[t.Name] = t
+	}
+	e.mu.Lock()
+	e.catalog = nextCatalog
+	e.mu.Unlock()
+
+	e.record(audit.Event{
+		SessionID: session.SessionID,
+		Principal: session.Principal,
+		Transport: string(session.Transport),
+		Method:    "tools/list",
+		Decision:  audit.DecisionAllow,
+		Reason:    fmt.Sprintf("verified %d tool(s)", len(tools)),
+		LatencyMs: time.Since(start).Milliseconds(),
+	})
+	return tools, nil
+}
+
+// CallTool enforces pin verification, fail-closed policy, rate limiting, idempotency, and response redaction.
+func (e *Engine) CallTool(ctx context.Context, req envelope.CallRequest) (*envelope.CallResult, error) {
+	start := time.Now()
+	argsHash, err := pin.HashArgs(req.Arguments)
+	if err != nil {
+		e.recordCall(req, "", audit.DecisionDeny, fmt.Sprintf("canonicalize args: %v", err), start)
+		return nil, fmt.Errorf("%w: invalid JSON arguments: %v", envelope.ErrToolBlocked, err)
+	}
+
+	def, ok := e.lookupTool(req.ToolName)
+	if !ok {
+		if _, listErr := e.ListTools(ctx, req.Session); listErr != nil {
+			e.recordCall(req, argsHash, audit.DecisionDeny, listErr.Error(), start)
+			return nil, listErr
+		}
+		def, ok = e.lookupTool(req.ToolName)
+		if !ok {
+			e.recordCall(req, argsHash, audit.DecisionDeny, "unknown tool not in verified catalog", start)
+			return nil, fmt.Errorf("%w: unknown tool %q", envelope.ErrToolBlocked, req.ToolName)
+		}
+	}
+
+	if err := e.verifier.VerifyTool(def); err != nil {
+		e.recordCall(req, argsHash, audit.DecisionDeny, err.Error(), start)
+		return nil, err
+	}
+
+	decision := e.eval.Evaluate(req, def)
+	if !decision.Allowed {
+		e.recordCall(req, argsHash, audit.DecisionDeny, decision.Reason, start)
+		return nil, fmt.Errorf("%w: %s", envelope.ErrPolicyDenied, decision.Reason)
+	}
+
+	if e.breaker != nil {
+		if err := e.breaker.AllowRate(req.Session.SessionID); err != nil {
+			e.recordCall(req, argsHash, audit.DecisionDeny, err.Error(), start)
+			return nil, err
+		}
+	}
+
+	var lease *idempotency.Lease
+	if e.breaker != nil && e.shouldDeduplicate(decision.Risk) {
+		var replayed *envelope.CallResult
+		lease, replayed, err = e.breaker.Acquire(req.Session.SessionID, req.ToolName, argsHash)
+		if err != nil {
+			e.recordCall(req, argsHash, audit.DecisionDeny, err.Error(), start)
+			return nil, err
+		}
+		if replayed != nil {
+			safe := e.redactor.Result(replayed)
+			e.recordCall(req, argsHash, audit.DecisionReplay, "idempotent cached replay", start)
+			return safe, nil
+		}
+	}
+
+	res, err := e.upstream.CallTool(ctx, req.ToolName, req.Arguments)
+	if err != nil {
+		if lease != nil {
+			_ = lease.Release()
+		}
+		e.recordCall(req, argsHash, audit.DecisionDeny, err.Error(), start)
+		return nil, err
+	}
+
+	safeRes := e.redactor.Result(res)
+	if lease != nil {
+		_ = lease.Complete(safeRes)
+	}
+	e.recordCall(req, argsHash, audit.DecisionAllow, decision.Reason, start)
+	return safeRes, nil
+}
+
+func (e *Engine) shouldDeduplicate(risk config.RiskLevel) bool {
+	if e.opts.IdempotencyApplyTo == "all" {
+		return true
+	}
+	return risk == config.RiskWrite || risk == config.RiskDestructive
+}
+
+func (e *Engine) lookupTool(name string) (envelope.ToolDef, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	def, ok := e.catalog[name]
+	return def, ok
+}
+
+func (e *Engine) recordCall(req envelope.CallRequest, argsHash string, decision audit.Decision, reason string, start time.Time) {
+	e.record(audit.Event{
+		TraceID:   req.TraceID,
+		SessionID: req.Session.SessionID,
+		Principal: req.Session.Principal,
+		Transport: string(req.Session.Transport),
+		Method:    "tools/call",
+		ToolName:  req.ToolName,
+		Decision:  decision,
+		Reason:    reason,
+		ArgsHash:  argsHash,
+		LatencyMs: time.Since(start).Milliseconds(),
+	})
+}
+
+func (e *Engine) record(ev audit.Event) {
+	_ = e.audit.Record(ev)
+}
