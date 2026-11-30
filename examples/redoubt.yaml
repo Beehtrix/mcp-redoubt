@@ -1,0 +1,48 @@
+# Example fail-closed configuration for mcp-redoubt.
+pin_mode: enforce
+store_path: .redoubt/state.db
+audit_log_path: .redoubt/audit.jsonl
+max_tools: 20
+max_payload_bytes: 4194304
+
+redact_env_vars:
+  - GITHUB_TOKEN
+  - OPENAI_API_KEY
+
+idempotency:
+  mode: block          # block | replay
+  ttl: 30s
+  apply_to: mutations  # mutations | all
+  requests_per_minute: 60
+  burst: 10
+
+http:
+  listen_addr: 127.0.0.1:8080
+  allow_remote: false
+  allowed_origins:
+    - http://localhost:3000
+  bearer_token_env: REDOUBT_BEARER_TOKEN
+  max_request_bytes: 4194304
+  session_timeout: 15m
+
+upstream:
+  command: npx
+  args: ["-y", "@modelcontextprotocol/server-filesystem", "./workspace"]
+  allowed_binaries: ["npx", "node"]
+
+rules:
+  - name: deny-destructive-tools
+    tools: ["delete_*", "drop_*", "rm_*"]
+    risk: destructive
+    effect: deny
+
+  - name: allow-readonly-tools
+    tools: ["read_*", "list_*", "echo"]
+    risk: read
+    effect: allow
+
+  - name: allow-scoped-writes
+    tools: ["write_note"]
+    risk: write
+    effect: allow
+    when: '!args.key.startsWith("sys_")'

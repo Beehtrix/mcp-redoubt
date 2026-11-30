@@ -31,9 +31,9 @@ type Options struct {
 
 // ProxyServer exposes an mcp.Server whose tools/list and tools/call operations flow through GuardHandler.
 type ProxyServer struct {
-	server  *mcp.Server
-	guard   GuardHandler
-	opts    Options
+	server *mcp.Server
+	guard  GuardHandler
+	opts   Options
 }
 
 // NewProxyServer constructs an MCP proxy server wired to guard via receiving middleware.

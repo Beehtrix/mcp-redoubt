@@ -1,0 +1,38 @@
+version: 2
+
+project_name: mcp-redoubt
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: mcp-redoubt
+    main: ./cmd/mcp-redoubt
+    binary: mcp-redoubt
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/Oscarbol09/mcp-redoubt/internal/app.Version={{.Version}}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - examples/redoubt.yaml
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256

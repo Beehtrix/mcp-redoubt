@@ -1,17 +1,21 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/Oscarbol09/mcp-redoubt/internal/app"
 )
 
-var version = "0.1.0-dev"
-
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
-		fmt.Fprintf(os.Stderr, "mcp-redoubt %s\n", version)
-		return
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := app.Run(ctx, os.Args[1:], os.Stderr); err != nil {
+		fmt.Fprintf(os.Stderr, "mcp-redoubt error: %v\n", err)
+		os.Exit(1)
 	}
-	fmt.Fprintln(os.Stderr, "mcp-redoubt: fail-closed runtime guard and audit proxy for MCP")
-	fmt.Fprintln(os.Stderr, "usage: mcp-redoubt <wrap|serve|pin|audit|doctor|version> [flags]")
 }

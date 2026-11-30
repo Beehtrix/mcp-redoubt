@@ -37,31 +37,31 @@ type RuleConfig struct {
 
 // IdempotencyConfig controls retry-storm suppression and rate limiting.
 type IdempotencyConfig struct {
-	Mode              string        `yaml:"mode"`               // block | replay
-	TTL               time.Duration `yaml:"ttl"`                // e.g. 30s
-	ApplyTo           string        `yaml:"apply_to"`           // mutations | all
+	Mode              string        `yaml:"mode"`     // block | replay
+	TTL               time.Duration `yaml:"ttl"`      // e.g. 30s
+	ApplyTo           string        `yaml:"apply_to"` // mutations | all
 	RequestsPerMinute float64       `yaml:"requests_per_minute"`
 	Burst             int           `yaml:"burst"`
 }
 
 // HTTPConfig configures the Streamable HTTP edge listener.
 type HTTPConfig struct {
-	ListenAddr        string   `yaml:"listen_addr"`
-	AllowRemote       bool     `yaml:"allow_remote"`
-	AllowedOrigins    []string `yaml:"allowed_origins"`
-	BearerTokenEnv    string   `yaml:"bearer_token_env"`
-	MaxRequestBytes   int64    `yaml:"max_request_bytes"`
-	SessionTimeout    time.Duration `yaml:"session_timeout"`
+	ListenAddr      string        `yaml:"listen_addr"`
+	AllowRemote     bool          `yaml:"allow_remote"`
+	AllowedOrigins  []string      `yaml:"allowed_origins"`
+	BearerTokenEnv  string        `yaml:"bearer_token_env"`
+	MaxRequestBytes int64         `yaml:"max_request_bytes"`
+	SessionTimeout  time.Duration `yaml:"session_timeout"`
 }
 
 // UpstreamConfig configures the protected downstream MCP server.
 type UpstreamConfig struct {
-	Command          string            `yaml:"command"`
-	Args             []string          `yaml:"args"`
-	AllowedBinaries  []string          `yaml:"allowed_binaries"`
-	URL              string            `yaml:"url"`
-	BearerTokenEnv   string            `yaml:"bearer_token_env"`
-	InjectEnv        map[string]string `yaml:"inject_env"`
+	Command         string            `yaml:"command"`
+	Args            []string          `yaml:"args"`
+	AllowedBinaries []string          `yaml:"allowed_binaries"`
+	URL             string            `yaml:"url"`
+	BearerTokenEnv  string            `yaml:"bearer_token_env"`
+	InjectEnv       map[string]string `yaml:"inject_env"`
 }
 
 // Config is the top-level declarative configuration for mcp-redoubt.
