@@ -3,6 +3,7 @@ package transport_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -83,8 +84,12 @@ func TestProxyServer_RoutesListAndCallThroughGuardSeam(t *testing.T) {
 	defer func() {
 		_ = frontSession.Close()
 		cancel()
-		_ = <-proxyErr
-		_ = <-upErr
+		if rerr := <-proxyErr; rerr != nil && !errors.Is(rerr, context.Canceled) && !errors.Is(rerr, mcp.ErrConnectionClosed) {
+			t.Errorf("proxy exit error: %v", rerr)
+		}
+		if rerr := <-upErr; rerr != nil && !errors.Is(rerr, context.Canceled) && !errors.Is(rerr, mcp.ErrConnectionClosed) {
+			t.Errorf("upstream exit error: %v", rerr)
+		}
 	}()
 
 	// 1. Verify tools/list returns upstream catalog through the proxy

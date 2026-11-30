@@ -3,6 +3,7 @@ package transport_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,7 +106,9 @@ func TestStreamableHTTP_OriginAuthAndEndToEndGuard(t *testing.T) {
 	defer func() {
 		srv.Close()
 		cancel()
-		_ = <-upErr
+		if rerr := <-upErr; rerr != nil && !errors.Is(rerr, context.Canceled) && !errors.Is(rerr, mcp.ErrConnectionClosed) {
+			t.Errorf("upstream exit error: %v", rerr)
+		}
 	}()
 
 	// 1. Missing bearer token -> 401

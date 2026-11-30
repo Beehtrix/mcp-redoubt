@@ -98,7 +98,9 @@ func TestSDKClient_ListAndCallOverInMemoryTransport(t *testing.T) {
 	defer func() {
 		_ = client.Close()
 		cancel()
-		_ = <-serverErr
+		if rerr := <-serverErr; rerr != nil && !errors.Is(rerr, context.Canceled) && !errors.Is(rerr, mcp.ErrConnectionClosed) {
+			t.Errorf("server exit error: %v", rerr)
+		}
 	}()
 
 	tools, err := client.ListTools(ctx)
