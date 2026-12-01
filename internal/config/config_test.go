@@ -35,3 +35,27 @@ pin_mode: magic
 		t.Fatal("expected error for invalid pin_mode, got nil")
 	}
 }
+
+func TestParse_RejectsNonPositiveMaxTools(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		yaml    string
+		wantErr bool
+	}{
+		{"zero disables the catalog budget", "max_tools: 0\n", true},
+		{"negative", "max_tools: -1\n", true},
+		{"positive", "max_tools: 1\n", false},
+		{"omitted uses default", "pin_mode: enforce\n", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := config.Parse([]byte(tc.yaml))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Parse() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}

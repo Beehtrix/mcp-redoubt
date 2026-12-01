@@ -129,8 +129,8 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("invalid pin_mode %q (want enforce|tofu|audit)", c.PinMode)
 	}
-	if c.MaxTools < 0 {
-		return fmt.Errorf("max_tools must be >= 0")
+	if c.MaxTools <= 0 {
+		return fmt.Errorf("max_tools must be > 0 (0 would disable the catalog budget check)")
 	}
 	if c.MaxPayloadBytes <= 0 {
 		return fmt.Errorf("max_payload_bytes must be > 0")

@@ -102,3 +102,90 @@ func TestEvaluator_FailClosedAndCELPredicates(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluator_RuleRiskCannotDowngradeInferredRisk(t *testing.T) {
+	t.Parallel()
+
+	eval, err := policy.NewEvaluator([]config.RuleConfig{
+		{Name: "allow-as-read", Tools: []string{"*"}, Risk: config.RiskRead, Effect: config.EffectAllow},
+	})
+	if err != nil {
+		t.Fatalf("NewEvaluator() error: %v", err)
+	}
+
+	yes := true
+	tests := []struct {
+		name     string
+		tool     envelope.ToolDef
+		wantRisk config.RiskLevel
+	}{
+		{"destructive tool stays destructive", envelope.ToolDef{Name: "drop", Destructive: &yes}, config.RiskDestructive},
+		{"unannotated write tool stays write", envelope.ToolDef{Name: "put"}, config.RiskWrite},
+		{"read-only tool stays read", envelope.ToolDef{Name: "get", ReadOnly: &yes}, config.RiskRead},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dec := eval.Evaluate(envelope.CallRequest{
+				Session:   envelope.SessionContext{SessionID: "s1", Transport: envelope.TransportStdio},
+				ToolName:  tc.tool.Name,
+				Arguments: json.RawMessage(`{}`),
+			}, tc.tool)
+			if dec.Risk != tc.wantRisk {
+				t.Fatalf("Risk = %q, want %q", dec.Risk, tc.wantRisk)
+			}
+		})
+	}
+}
+
+func TestEvaluator_RuleRiskMayEscalate(t *testing.T) {
+	t.Parallel()
+
+	eval, err := policy.NewEvaluator([]config.RuleConfig{
+		{Name: "escalate", Tools: []string{"*"}, Risk: config.RiskDestructive, Effect: config.EffectAllow},
+	})
+	if err != nil {
+		t.Fatalf("NewEvaluator() error: %v", err)
+	}
+	dec := eval.Evaluate(envelope.CallRequest{ToolName: "get", Arguments: json.RawMessage(`{}`)}, envelope.ToolDef{Name: "get"})
+	if dec.Risk != config.RiskDestructive {
+		t.Fatalf("Risk = %q, want destructive", dec.Risk)
+	}
+}
+
+func TestEvaluator_RejectsNonObjectArguments(t *testing.T) {
+	t.Parallel()
+
+	eval, err := policy.NewEvaluator([]config.RuleConfig{
+		{Name: "allow-all", Tools: []string{"*"}, Effect: config.EffectAllow},
+	})
+	if err != nil {
+		t.Fatalf("NewEvaluator() error: %v", err)
+	}
+
+	tests := []struct {
+		name      string
+		args      string
+		wantAllow bool
+	}{
+		{"null is rejected", `null`, false},
+		{"null with whitespace is rejected", " null\n", false},
+		{"array is rejected", `[]`, false},
+		{"string is rejected", `"x"`, false},
+		{"number is rejected", `1`, false},
+		{"empty object is allowed", `{}`, true},
+		{"absent arguments are allowed", ``, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dec := eval.Evaluate(envelope.CallRequest{
+				ToolName:  "echo",
+				Arguments: json.RawMessage(tc.args),
+			}, envelope.ToolDef{Name: "echo"})
+			if dec.Allowed != tc.wantAllow {
+				t.Fatalf("Allowed = %v (reason=%s), want %v", dec.Allowed, dec.Reason, tc.wantAllow)
+			}
+		})
+	}
+}

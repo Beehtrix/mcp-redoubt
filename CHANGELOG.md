@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- A config with `max_tools: 0` is now rejected at startup instead of silently turning off the tool catalog budget check.
+- A policy rule's `risk` can no longer lower a tool's annotated risk, so a `read` rule cannot bypass idempotency on a `destructiveHint: true` tool.
+- Tool calls whose arguments are JSON `null` (or any non-object) are now denied.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

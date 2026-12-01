@@ -70,13 +70,24 @@ func (e *Evaluator) Evaluate(req envelope.CallRequest, def envelope.ToolDef) Dec
 
 	argsMap := map[string]any{}
 	if len(req.Arguments) > 0 {
-		if err := json.Unmarshal(req.Arguments, &argsMap); err != nil {
+		var decoded any
+		if err := json.Unmarshal(req.Arguments, &decoded); err != nil {
 			return Decision{
 				Allowed: false,
 				Risk:    inferredRisk,
 				Reason:  fmt.Sprintf("invalid JSON object arguments: %v", err),
 			}
 		}
+		obj, ok := decoded.(map[string]any)
+		if !ok {
+			// JSON null unmarshals into a nil map without error, so the type is checked explicitly.
+			return Decision{
+				Allowed: false,
+				Risk:    inferredRisk,
+				Reason:  "invalid JSON object arguments: arguments must be a JSON object",
+			}
+		}
+		argsMap = obj
 	}
 
 	for _, r := range e.rules {
@@ -84,10 +95,7 @@ func (e *Evaluator) Evaluate(req envelope.CallRequest, def envelope.ToolDef) Dec
 			continue
 		}
 
-		risk := inferredRisk
-		if r.cfg.Risk != "" {
-			risk = r.cfg.Risk
-		}
+		risk := maxRisk(inferredRisk, r.cfg.Risk)
 
 		if r.program != nil {
 			vars := map[string]any{
@@ -145,6 +153,28 @@ func inferRisk(def envelope.ToolDef) config.RiskLevel {
 		return config.RiskRead
 	}
 	return config.RiskWrite
+}
+
+// maxRisk returns the more severe of the inferred and rule-declared risk, so a rule can
+// escalate but never downgrade a tool's annotated risk. An empty declared risk keeps inferred.
+func maxRisk(inferred, declared config.RiskLevel) config.RiskLevel {
+	if riskRank(declared) > riskRank(inferred) {
+		return declared
+	}
+	return inferred
+}
+
+func riskRank(r config.RiskLevel) int {
+	switch r {
+	case config.RiskRead:
+		return 1
+	case config.RiskWrite:
+		return 2
+	case config.RiskDestructive:
+		return 3
+	default:
+		return 0
+	}
 }
 
 func matchesAny(name string, patterns []string) bool {
