@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Oscarbol09/mcp-redoubt/internal/config"
@@ -33,5 +34,41 @@ pin_mode: magic
 `))
 	if err == nil {
 		t.Fatal("expected error for invalid pin_mode, got nil")
+	}
+}
+
+func TestValidate_RejectsMalformedToolGlobs(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	cfg.Rules = []config.RuleConfig{{
+		Name:   "bad-glob",
+		Tools:  []string{"delete_[*"},
+		Effect: config.EffectDeny,
+	}}
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("Validate() expected error for malformed tool glob, got nil")
+	}
+	if !strings.Contains(err.Error(), "invalid tool glob pattern") {
+		t.Fatalf("Validate() error = %v, want invalid tool glob pattern", err)
+	}
+
+	cfg.Rules = []config.RuleConfig{{
+		Name:   "ok-namespaced",
+		Tools:  []string{"github/*", "fs*"},
+		Effect: config.EffectAllow,
+	}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() unexpected error for valid namespaced globs: %v", err)
+	}
+
+	cfg.Rules = []config.RuleConfig{{
+		Name:   "empty-pattern",
+		Tools:  []string{""},
+		Effect: config.EffectAllow,
+	}}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate() expected error for empty tool pattern, got nil")
 	}
 }

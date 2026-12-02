@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -155,12 +156,28 @@ func (c Config) Validate() error {
 		if len(r.Tools) == 0 {
 			return fmt.Errorf("rules[%d] (%s) must declare at least one tool pattern", i, r.Name)
 		}
+		for j, pat := range r.Tools {
+			if err := validateToolPattern(pat); err != nil {
+				return fmt.Errorf("rules[%d] (%s) tools[%d]: %w", i, r.Name, j, err)
+			}
+		}
 		if r.Effect != EffectAllow && r.Effect != EffectDeny {
 			return fmt.Errorf("rules[%d] (%s) invalid effect %q", i, r.Name, r.Effect)
 		}
 		if r.Risk != "" && r.Risk != RiskRead && r.Risk != RiskWrite && r.Risk != RiskDestructive {
 			return fmt.Errorf("rules[%d] (%s) invalid risk %q", i, r.Name, r.Risk)
 		}
+	}
+	return nil
+}
+
+// validateToolPattern rejects empty or malformed path.Match globs at config load.
+func validateToolPattern(pat string) error {
+	if pat == "" {
+		return fmt.Errorf("tool pattern must not be empty")
+	}
+	if _, err := path.Match(pat, ""); err != nil {
+		return fmt.Errorf("invalid tool glob pattern %q: %w", pat, err)
 	}
 	return nil
 }

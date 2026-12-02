@@ -3,7 +3,7 @@ package policy
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
+	"path"
 
 	"cel.dev/cel-go/cel"
 	"github.com/Oscarbol09/mcp-redoubt/internal/config"
@@ -43,6 +43,11 @@ func NewEvaluator(rules []config.RuleConfig) (*Evaluator, error) {
 
 	compiled := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
+		for j, pat := range r.Tools {
+			if err := validateToolPattern(pat); err != nil {
+				return nil, fmt.Errorf("rule %q tools[%d]: %w", r.Name, j, err)
+			}
+		}
 		cr := compiledRule{cfg: r}
 		if r.When != "" {
 			ast, iss := env.Compile(r.When)
@@ -152,9 +157,21 @@ func matchesAny(name string, patterns []string) bool {
 		if pat == "*" || pat == name {
 			return true
 		}
-		if ok, err := filepath.Match(pat, name); err == nil && ok {
+		// path.Match is OS-independent (/ is the only separator), so namespaced
+		// tool names like "github/create_issue" match consistently on all platforms.
+		if ok, err := path.Match(pat, name); err == nil && ok {
 			return true
 		}
 	}
 	return false
+}
+
+func validateToolPattern(pat string) error {
+	if pat == "" {
+		return fmt.Errorf("tool pattern must not be empty")
+	}
+	if _, err := path.Match(pat, ""); err != nil {
+		return fmt.Errorf("invalid tool glob pattern %q: %w", pat, err)
+	}
+	return nil
 }
