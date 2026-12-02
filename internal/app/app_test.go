@@ -20,8 +20,9 @@ func TestRun_VersionDoctorAndAuditCLI(t *testing.T) {
 	if err := app.Run(context.Background(), []string{"version"}, &errBuf); err != nil {
 		t.Fatalf("version command failed: %v", err)
 	}
-	if !strings.Contains(errBuf.String(), "mcp-redoubt") {
-		t.Fatalf("unexpected version output: %q", errBuf.String())
+	versionOut := errBuf.String()
+	if !strings.Contains(versionOut, "mcp-redoubt") || !strings.Contains(versionOut, app.Version) {
+		t.Fatalf("unexpected version output: %q (want app.Version=%q)", versionOut, app.Version)
 	}
 
 	dir := t.TempDir()

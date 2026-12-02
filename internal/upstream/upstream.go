@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Oscarbol09/mcp-redoubt/internal/buildinfo"
 	"github.com/Oscarbol09/mcp-redoubt/internal/envelope"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -124,7 +125,7 @@ func ConnectTransport(ctx context.Context, t mcp.Transport, opts Options) (*SDKC
 
 	client := mcp.NewClient(&mcp.Implementation{
 		Name:    "mcp-redoubt-upstream",
-		Version: "0.1.0",
+		Version: buildinfo.Version,
 	}, clientOpts)
 
 	session, err := client.Connect(ctx, t, nil)
