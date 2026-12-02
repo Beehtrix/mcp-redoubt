@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- `mcp-redoubt audit` warns on skipped malformed JSONL lines (and fails with `--strict`), honors `--config` → `audit_log_path` when `--file` is omitted, and defaults `--file` to `.redoubt/audit.jsonl`.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
