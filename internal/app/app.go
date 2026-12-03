@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Oscarbol09/mcp-redoubt/internal/audit"
+	"github.com/Oscarbol09/mcp-redoubt/internal/buildinfo"
 	"github.com/Oscarbol09/mcp-redoubt/internal/config"
 	"github.com/Oscarbol09/mcp-redoubt/internal/envelope"
 	"github.com/Oscarbol09/mcp-redoubt/internal/guard"
@@ -30,7 +31,15 @@ import (
 	"github.com/Oscarbol09/mcp-redoubt/internal/upstream"
 )
 
-const Version = "0.1.0"
+// Version is the release version. Declared as a var (not const) so GoReleaser
+// and `go build -ldflags "-X .../internal/app.Version=..."` can inject it.
+// init mirrors the (possibly linker-injected) value into buildinfo so proxy and
+// upstream MCP Implementations share one runtime version.
+var Version = "0.1.0"
+
+func init() {
+	buildinfo.Version = Version
+}
 
 // Run dispatches the mcp-redoubt CLI subcommands with all diagnostics written to stderr.
 func Run(ctx context.Context, args []string, stderr io.Writer) error {
