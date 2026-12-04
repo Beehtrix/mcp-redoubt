@@ -13,9 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Oscarbol09/mcp-redoubt/internal/audit"
+	"github.com/Oscarbol09/mcp-redoubt/internal/buildinfo"
 	"github.com/Oscarbol09/mcp-redoubt/internal/config"
 	"github.com/Oscarbol09/mcp-redoubt/internal/envelope"
 	"github.com/Oscarbol09/mcp-redoubt/internal/guard"
@@ -29,7 +31,15 @@ import (
 	"github.com/Oscarbol09/mcp-redoubt/internal/upstream"
 )
 
-const Version = "0.1.0"
+// Version is the release version. Declared as a var (not const) so GoReleaser
+// and `go build -ldflags "-X .../internal/app.Version=..."` can inject it.
+// init mirrors the (possibly linker-injected) value into buildinfo so proxy and
+// upstream MCP Implementations share one runtime version.
+var Version = "0.1.0"
+
+func init() {
+	buildinfo.Version = Version
+}
 
 // Run dispatches the mcp-redoubt CLI subcommands with all diagnostics written to stderr.
 func Run(ctx context.Context, args []string, stderr io.Writer) error {
@@ -351,9 +361,9 @@ func buildRuntime(ctx context.Context, cfg config.Config, stderr io.Writer) (*ru
 		auditSink = audit.NewJSONLSink(auditFile, redactor.String)
 	}
 
-	var engine *guard.Engine
+	var engineTarget atomic.Pointer[guard.Engine]
 	up, err := connectUpstream(ctx, cfg, logger, func() {
-		if engine != nil {
+		if engine := engineTarget.Load(); engine != nil {
 			engine.InvalidateCatalog()
 		}
 	})
@@ -372,10 +382,11 @@ func buildRuntime(ctx context.Context, cfg config.Config, stderr io.Writer) (*ru
 		RequestsPerMinute: cfg.Idempotency.RequestsPerMinute,
 		Burst:             cfg.Idempotency.Burst,
 	})
-	engine = guard.NewEngine(up, verifier, eval, breaker, redactor, auditSink, guard.Options{
+	engine := guard.NewEngine(up, verifier, eval, breaker, redactor, auditSink, guard.Options{
 		MaxTools:           cfg.MaxTools,
 		IdempotencyApplyTo: cfg.Idempotency.ApplyTo,
 	})
+	engineTarget.Store(engine)
 
 	cleanup := func() {
 		_ = up.Close()
@@ -395,8 +406,9 @@ func connectUpstream(ctx context.Context, cfg config.Config, logger *slog.Logger
 			token = strings.TrimSpace(os.Getenv(cfg.Upstream.BearerTokenEnv))
 		}
 		return upstream.ConnectHTTP(ctx, upstream.HTTPConfig{
-			Endpoint:    cfg.Upstream.URL,
-			BearerToken: token,
+			AllowPrivateUpstream: cfg.Upstream.AllowPrivateUpstream,
+			Endpoint:             cfg.Upstream.URL,
+			BearerToken:          token,
 		}, opts)
 	}
 	return upstream.ConnectCommand(ctx, upstream.CommandSpec{

@@ -72,3 +72,14 @@ func TestValidate_RejectsMalformedToolGlobs(t *testing.T) {
 		t.Fatal("Validate() expected error for empty tool pattern, got nil")
 	}
 }
+
+func TestParse_PrivateUpstreamRequiresExplicitOptIn(t *testing.T) {
+	t.Parallel()
+	if config.DefaultConfig().Upstream.AllowPrivateUpstream {
+		t.Fatal("private upstreams enabled by default")
+	}
+	cfg, err := config.Parse([]byte("upstream:\n  url: https://internal.example/mcp\n  allow_private_upstream: true\n"))
+	if err != nil || !cfg.Upstream.AllowPrivateUpstream {
+		t.Fatalf("explicit private upstream flag not loaded: %v", err)
+	}
+}
