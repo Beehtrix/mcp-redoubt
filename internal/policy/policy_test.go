@@ -2,6 +2,7 @@ package policy_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Oscarbol09/mcp-redoubt/internal/config"
@@ -100,5 +101,133 @@ func TestEvaluator_FailClosedAndCELPredicates(t *testing.T) {
 				t.Fatalf("Risk = %q, want %q", dec.Risk, tc.wantRisk)
 			}
 		})
+	}
+}
+
+func TestEvaluator_NamespacedToolGlobs(t *testing.T) {
+	t.Parallel()
+
+	rules := []config.RuleConfig{
+		{
+			Name:   "allow-github-namespace",
+			Tools:  []string{"github/*"},
+			Risk:   config.RiskWrite,
+			Effect: config.EffectAllow,
+		},
+		{
+			Name:   "allow-fs-backslash-prefix",
+			Tools:  []string{"fs*"},
+			Risk:   config.RiskRead,
+			Effect: config.EffectAllow,
+		},
+		{
+			Name:   "allow-all-wildcard",
+			Tools:  []string{"*"},
+			Risk:   config.RiskRead,
+			Effect: config.EffectAllow,
+		},
+	}
+
+	eval, err := policy.NewEvaluator(rules)
+	if err != nil {
+		t.Fatalf("NewEvaluator() error: %v", err)
+	}
+
+	tests := []struct {
+		name      string
+		toolName  string
+		wantAllow bool
+		wantRule  string
+	}{
+		{
+			name:      "slash namespace matches github/*",
+			toolName:  "github/create_issue",
+			wantAllow: true,
+			wantRule:  "allow-github-namespace",
+		},
+		{
+			name:      "unrelated namespace does not match github/*",
+			toolName:  "gitlab/create_issue",
+			wantAllow: true, // falls through to "*"
+			wantRule:  "allow-all-wildcard",
+		},
+		{
+			name:      "backslash tool name matches fs* without OS separator semantics",
+			toolName:  `fs\read`,
+			wantAllow: true,
+			wantRule:  "allow-fs-backslash-prefix",
+		},
+		{
+			name:      "star wildcard matches namespaced tool via explicit * rule",
+			toolName:  "vendor/pkg/tool",
+			wantAllow: true,
+			wantRule:  "allow-all-wildcard",
+		},
+	}
+
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dec := eval.Evaluate(envelope.CallRequest{
+				Session:   envelope.SessionContext{SessionID: "s1", Transport: envelope.TransportStdio},
+				ToolName:  tc.toolName,
+				Arguments: json.RawMessage(`{}`),
+			}, envelope.ToolDef{Name: tc.toolName})
+			if dec.Allowed != tc.wantAllow {
+				t.Fatalf("Allowed = %v (reason=%s), want %v", dec.Allowed, dec.Reason, tc.wantAllow)
+			}
+			if dec.RuleName != tc.wantRule {
+				t.Fatalf("RuleName = %q, want %q (reason=%s)", dec.RuleName, tc.wantRule, dec.Reason)
+			}
+		})
+	}
+}
+
+func TestEvaluator_RejectsInvalidToolGlobs(t *testing.T) {
+	t.Parallel()
+
+	_, err := policy.NewEvaluator([]config.RuleConfig{{
+		Name:   "bad-glob",
+		Tools:  []string{"delete_[*"},
+		Effect: config.EffectDeny,
+	}})
+	if err == nil {
+		t.Fatal("NewEvaluator() expected error for malformed tool glob, got nil")
+	}
+	if !strings.Contains(err.Error(), "invalid tool glob pattern") {
+		t.Fatalf("NewEvaluator() error = %v, want invalid tool glob pattern", err)
+	}
+
+	_, err = policy.NewEvaluator([]config.RuleConfig{{
+		Name:   "empty-glob",
+		Tools:  []string{""},
+		Effect: config.EffectAllow,
+	}})
+	if err == nil {
+		t.Fatal("NewEvaluator() expected error for empty tool pattern, got nil")
+	}
+}
+
+func TestEvaluator_StarDoesNotCrossSlashUnlessExplicitStarRule(t *testing.T) {
+	t.Parallel()
+
+	eval, err := policy.NewEvaluator([]config.RuleConfig{{
+		Name:   "prefix-only",
+		Tools:  []string{"delete_*"},
+		Effect: config.EffectAllow,
+		Risk:   config.RiskDestructive,
+	}})
+	if err != nil {
+		t.Fatalf("NewEvaluator() error: %v", err)
+	}
+
+	dec := eval.Evaluate(envelope.CallRequest{
+		Session:   envelope.SessionContext{SessionID: "s1", Transport: envelope.TransportStdio},
+		ToolName:  "delete/note",
+		Arguments: json.RawMessage(`{}`),
+	}, envelope.ToolDef{Name: "delete/note"})
+	if dec.Allowed {
+		t.Fatalf("delete_* must not match slash-separated name; got allow (%s)", dec.Reason)
 	}
 }
