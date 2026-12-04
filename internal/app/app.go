@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,7 +82,7 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  mcp-redoubt serve  --config redoubt.yaml")
 	_, _ = fmt.Fprintln(w, "  mcp-redoubt pin    [--config redoubt.yaml] [--approve] [-- <cmd> [args...]]")
 	_, _ = fmt.Fprintln(w, "  mcp-redoubt doctor --config redoubt.yaml")
-	_, _ = fmt.Fprintln(w, "  mcp-redoubt audit  [--file audit.jsonl] [--denied-only]")
+	_, _ = fmt.Fprintln(w, "  mcp-redoubt audit  [--config redoubt.yaml] [--file audit.jsonl] [--denied-only] [--strict]")
 	_, _ = fmt.Fprintln(w, "  mcp-redoubt version")
 }
 
@@ -288,24 +289,51 @@ func runDoctor(args []string, stderr io.Writer) error {
 func runAudit(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	filePath := fs.String("file", "redoubt-audit.jsonl", "path to audit JSONL file")
+	const defaultAuditFile = ".redoubt/audit.jsonl"
+	filePath := fs.String("file", defaultAuditFile, "path to audit JSONL file")
+	cfgPath := fs.String("config", "", "path to YAML config; uses audit_log_path when --file is omitted")
 	deniedOnly := fs.Bool("denied-only", false, "only display denied events")
+	strict := fs.Bool("strict", false, "fail if any malformed JSONL lines are skipped")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	f, err := os.Open(*filePath)
+	fileExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "file" {
+			fileExplicit = true
+		}
+	})
+
+	resolvedPath := *filePath
+	if !fileExplicit && *cfgPath != "" {
+		cfg, err := config.LoadFile(*cfgPath)
+		if err != nil {
+			return err
+		}
+		if cfg.AuditLogPath != "" {
+			resolvedPath = cfg.AuditLogPath
+		}
+	}
+
+	// #nosec G304 -- audit log path is explicitly provided by the operator via --file or the operator's config file.
+	f, err := os.Open(resolvedPath)
 	if err != nil {
-		return fmt.Errorf("open audit log %q: %w", *filePath, err)
+		return fmt.Errorf("open audit log %q: %w", resolvedPath, err)
 	}
 	defer func() { _ = f.Close() }()
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	skipped := 0
 	for sc.Scan() {
-		line := sc.Bytes()
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
 		var ev audit.Event
 		if err := json.Unmarshal(line, &ev); err != nil {
+			skipped++
 			continue
 		}
 		if *deniedOnly && ev.Decision != audit.DecisionDeny {
@@ -314,7 +342,16 @@ func runAudit(args []string, stderr io.Writer) error {
 		_, _ = fmt.Fprintf(stderr, "%s decision=%s method=%s tool=%s reason=%s\n",
 			ev.Timestamp.Format(time.RFC3339), ev.Decision, ev.Method, ev.ToolName, ev.Reason)
 	}
-	return sc.Err()
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	if skipped > 0 {
+		_, _ = fmt.Fprintf(stderr, "warning: skipped %d malformed JSONL line(s) in %q\n", skipped, resolvedPath)
+		if *strict {
+			return fmt.Errorf("audit: %d malformed JSONL line(s) in %q (--strict)", skipped, resolvedPath)
+		}
+	}
+	return nil
 }
 
 type runtimeHandles struct {
