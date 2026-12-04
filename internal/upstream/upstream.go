@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Oscarbol09/mcp-redoubt/internal/buildinfo"
 	"github.com/Oscarbol09/mcp-redoubt/internal/envelope"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -84,7 +85,8 @@ func ValidateCommand(spec CommandSpec) error {
 
 // SDKClient adapts modelcontextprotocol/go-sdk ClientSession to upstream.Client.
 type SDKClient struct {
-	session *mcp.ClientSession
+	session              *mcp.ClientSession
+	closeIdleConnections func()
 }
 
 // ConnectCommand validates spec, launches the subprocess without a shell, and connects over stdio.
@@ -124,7 +126,7 @@ func ConnectTransport(ctx context.Context, t mcp.Transport, opts Options) (*SDKC
 
 	client := mcp.NewClient(&mcp.Implementation{
 		Name:    "mcp-redoubt-upstream",
-		Version: "0.1.0",
+		Version: buildinfo.Version,
 	}, clientOpts)
 
 	session, err := client.Connect(ctx, t, nil)
@@ -207,6 +209,9 @@ func (c *SDKClient) CallTool(ctx context.Context, name string, args json.RawMess
 
 // Close closes the underlying MCP client session cleanly.
 func (c *SDKClient) Close() error {
+	if c.closeIdleConnections != nil {
+		defer c.closeIdleConnections()
+	}
 	if c.session == nil {
 		return nil
 	}
