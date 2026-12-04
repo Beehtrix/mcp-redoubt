@@ -306,6 +306,7 @@ func runAudit(args []string, stderr io.Writer) error {
 		}
 	}
 
+	// #nosec G304 -- audit log path is explicitly provided by the operator via --file or the operator's config file.
 	f, err := os.Open(resolvedPath)
 	if err != nil {
 		return fmt.Errorf("open audit log %q: %w", resolvedPath, err)
